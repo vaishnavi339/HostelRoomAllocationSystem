@@ -13,7 +13,9 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      {/* Inter font loaded via CSS @import in globals.css */}
+      <head>
+        <meta charSet="UTF-8" />
+      </head>
       <body className="antialiased bg-white text-stone-900">{children}</body>
     </html>
   )

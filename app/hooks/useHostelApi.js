@@ -1,19 +1,11 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL
-  ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "")}/api`
-  : "http://localhost:5000/api";
+import { API_PREFIX as API_BASE } from "../lib/api";
 
-// In-memory Stale-While-Revalidate (SWR) cache for client-side performance optimization
 const memoryCache = new Map();
 const DEFAULT_TTL_MS = 30000;
 
-/**
- * Reusable Data-Fetching & Caching Hook (Week 13 Scalability & Performance)
- * Provides automatic stale-while-revalidate caching, request cancellation,
- * latency measurement, and graceful fallback when offline.
- */
 export function useHostelApi(endpoint, { fallbackData = null, ttl = DEFAULT_TTL_MS, immediate = true } = {}) {
   const cacheKey = `${API_BASE}${endpoint}`;
   const cached = memoryCache.get(cacheKey);

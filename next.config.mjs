@@ -1,32 +1,34 @@
 const nextConfig = {
-  reactStrictMode: true,
-  // Allow SVG and image optimization
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+
   images: {
-    dangerouslyAllowSVG: true,
-    contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
     remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'www.lpu.in',
-      },
-      {
-        protocol: 'https',
-        hostname: 'lpu.in',
-      },
-      {
-        protocol: 'https',
-        hostname: 'images.unsplash.com',
-      },
+      { protocol: 'https', hostname: 'www.lpu.in' },
+      { protocol: 'https', hostname: 'lpusite.lpu.in' },
     ],
+    formats: ['image/webp'],
   },
-  // API rewrites for local backend dev
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: "http://localhost:5000/api/:path*",
-      },
-    ];
+
+  env: {
+    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || '',
+  },
+
+  compress: true,
+
+  poweredByHeader: false,
+
+  reactStrictMode: true,
+
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        net: false,
+        tls: false,
+      };
+    }
+    return config;
   },
 };
 

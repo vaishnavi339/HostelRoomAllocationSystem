@@ -3,6 +3,8 @@ const router = express.Router();
 const mongoose = require("mongoose");
 const RoommateProfile = require("../models/RoommateProfile");
 const Student = require("../models/Student");
+const Application = require("../models/Application");
+const authMiddleware = require("../middleware/authMiddleware");
 
 const DEFAULT_PEER_PROFILES = [
   {
@@ -130,14 +132,21 @@ function formatProfileOutput(doc) {
   };
 }
 
-// GET /api/matchmaker/profiles
-router.get("/profiles", async (req, res) => {
+router.get("/profiles", authMiddleware, async (req, res) => {
   try {
     await ensurePeerProfilesSeeded();
     const { roll, gender, department, year, lookingForRoommate } = req.query;
     const filter = { isActive: true };
 
-    if (roll) filter.studentRoll = roll;
+    if (roll) {
+      if (String(roll) !== String(req.user.rollNumber)) {
+        return res.status(403).json({
+          success: false,
+          message: "You can only query your own roommate profile by roll number.",
+        });
+      }
+      filter.studentRoll = roll;
+    }
     if (gender) filter.gender = gender;
     if (department) filter.department = department;
     if (year) filter.year = Number(year);
@@ -162,9 +171,11 @@ router.get("/profiles", async (req, res) => {
   }
 });
 
-// GET /api/matchmaker/profiles/:roll
-router.get("/profiles/:roll", async (req, res) => {
+router.get("/profiles/:roll", authMiddleware, async (req, res) => {
   try {
+    if (String(req.params.roll) !== String(req.user.rollNumber)) {
+      return res.status(403).json({ success: false, message: "Not authorized to view this profile." });
+    }
     await ensurePeerProfilesSeeded();
     const profile = await RoommateProfile.findOne({ studentRoll: req.params.roll });
     if (!profile) {
@@ -186,8 +197,7 @@ router.get("/profiles/:roll", async (req, res) => {
   }
 });
 
-// POST /api/matchmaker/profiles
-router.post("/profiles", async (req, res) => {
+router.post("/profiles", authMiddleware, async (req, res) => {
   try {
     await ensurePeerProfilesSeeded();
     const {
@@ -219,6 +229,12 @@ router.post("/profiles", async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "studentRoll is required to save roommate profile.",
+      });
+    }
+    if (String(studentRoll).trim() !== String(req.user.rollNumber)) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only update your own roommate profile.",
       });
     }
 
@@ -261,15 +277,32 @@ router.post("/profiles", async (req, res) => {
       });
     }
 
-    profile = new RoommateProfile(resolvedFields);
-    profile.calculateCompleteness();
-    await profile.save();
+    try {
+      profile = new RoommateProfile(resolvedFields);
+      profile.calculateCompleteness();
+      await profile.save();
 
-    res.status(201).json({
-      success: true,
-      message: "Profile created successfully",
-      data: formatProfileOutput(profile),
-    });
+      return res.status(201).json({
+        success: true,
+        message: "Profile created successfully",
+        data: formatProfileOutput(profile),
+      });
+    } catch (dupErr) {
+      if (dupErr.code === 11000) {
+        profile = await RoommateProfile.findOne({ studentRoll: resolvedFields.studentRoll });
+        if (profile) {
+          Object.assign(profile, resolvedFields);
+          profile.calculateCompleteness();
+          await profile.save();
+          return res.json({
+            success: true,
+            message: "Profile updated successfully",
+            data: formatProfileOutput(profile),
+          });
+        }
+      }
+      throw dupErr;
+    }
   } catch (error) {
     console.error("Error creating/updating profile:", error);
     res.status(500).json({
@@ -280,28 +313,49 @@ router.post("/profiles", async (req, res) => {
   }
 });
 
-// POST /api/matchmaker/find-matches/:roll
-router.post("/find-matches/:roll", async (req, res) => {
+router.post("/find-matches/:roll", authMiddleware, async (req, res) => {
   try {
+    if (String(req.params.roll) !== String(req.user.rollNumber)) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only run roommate matching for your own UMS Roll Number.",
+      });
+    }
     await ensurePeerProfilesSeeded();
-    let myProfile = await RoommateProfile.findOne({ studentRoll: req.params.roll });
+    const cleanRoll = String(req.params.roll).trim();
+    let myProfile = await RoommateProfile.findOne({ studentRoll: cleanRoll });
 
     if (!myProfile) {
-      const studentDoc = await Student.findOne({ rollNumber: req.params.roll }).lean();
-      myProfile = await RoommateProfile.create({
-        studentRoll: req.params.roll,
-        studentName: studentDoc?.name || "Arjun Sharma",
-        studentEmail: studentDoc?.email || `${req.params.roll}@student.lpu.co.in`,
-        gender: studentDoc?.gender || "Male",
-        department: studentDoc?.department || "Computer Science",
-        year: studentDoc?.year || 2,
-        sleepSchedule: "11PM-7AM",
-        studyHabits: "Moderate",
-        cleanliness: "Very Clean",
-        guestFrequency: "Rarely",
-        musicPreference: "Quiet",
-        interests: ["Coding", "Music", "Reading"],
-      });
+      const studentDoc = await Student.findOne({ rollNumber: cleanRoll }).lean();
+      try {
+        myProfile = await RoommateProfile.findOneAndUpdate(
+          { studentRoll: cleanRoll },
+          {
+            $setOnInsert: {
+              studentId: studentDoc?._id || new mongoose.Types.ObjectId(),
+              studentRoll: cleanRoll,
+              studentName: studentDoc?.name || "Arjun Sharma",
+              studentEmail: studentDoc?.email || `${cleanRoll}@student.lpu.co.in`,
+              gender: studentDoc?.gender || "Male",
+              department: studentDoc?.department || "Computer Science",
+              year: studentDoc?.year || 2,
+              sleepSchedule: "11PM-7AM",
+              studyHabits: "Moderate",
+              cleanliness: "Very Clean",
+              guestFrequency: "Rarely",
+              musicPreference: "Quiet",
+              interests: ["Coding", "Music", "Reading"],
+            },
+          },
+          { upsert: true, new: true }
+        );
+      } catch (dupErr) {
+        if (dupErr.code === 11000) {
+          myProfile = await RoommateProfile.findOne({ studentRoll: cleanRoll });
+        } else {
+          throw dupErr;
+        }
+      }
     }
 
     const otherProfiles = await RoommateProfile.find({
@@ -310,8 +364,21 @@ router.post("/find-matches/:roll", async (req, res) => {
       isActive: true,
     });
 
+    const peerRolls = otherProfiles.map((p) => String(p.studentRoll).toUpperCase());
+    const peerApps = await Application.find({
+      studentRollNumber: { $in: peerRolls },
+      status: { $ne: "CANCELLED" },
+    })
+      .sort({ submittedAt: -1 })
+      .lean();
+    const peerAppMap = {};
+    for (const a of peerApps) {
+      const k = String(a.studentRollNumber).toUpperCase();
+      if (!peerAppMap[k]) peerAppMap[k] = a;
+    }
+
     const matches = otherProfiles.map((profile) => {
-      let score = 35; // Base same-wing compatibility
+      let score = 35;
 
       if (myProfile.sleepSchedule === profile.sleepSchedule) score += 18;
       else score += 9;
@@ -331,10 +398,18 @@ router.post("/find-matches/:roll", async (req, res) => {
       score += Math.min(10, common * 4);
 
       const compatibilityScore = Math.min(98, Math.max(62, Math.round(score)));
+      const peerApp = peerAppMap[String(profile.studentRoll).toUpperCase()] || null;
+      const peerPref = peerApp?.preferences?.[0] || {};
 
       return {
         ...formatProfileOutput(profile),
         compatibilityScore,
+        allotmentStatus: peerApp?.status || "UNAPPLIED",
+        allottedHostel: peerApp?.status === "ALLOCATED" ? peerApp.assignedHostelName : "",
+        allottedRoom: peerApp?.status === "ALLOCATED" ? peerApp.assignedRoomNumber : "",
+        allottedBed: peerApp?.status === "ALLOCATED" ? peerApp.assignedBedNumber : "",
+        preferredHostel: peerPref.hostelCode || peerPref.hostelName || "",
+        preferredCategory: peerPref.roomType ? `${peerPref.roomType} ${peerPref.acPreference || "AC"}` : `${profile.preferredRoomType || "Double"} ${profile.acPreference || "AC"}`,
       };
     });
 

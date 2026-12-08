@@ -3,30 +3,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import LpuLogo from "../../components/LpuLogo";
 
-const API_BASE = "http://localhost:5000/api";
-
-const REGISTERED_ADMINS = [
-  {
-    adminId: "admin_lpu",
-    password: "adminpassword",
-    role: "Chief Hostel Warden (BH & GH)",
-  },
-  {
-    adminId: "admin@lpu.co.in",
-    password: "adminpassword",
-    role: "Central Residential Administrator",
-  },
-  {
-    adminId: "warden_bh",
-    password: "adminpassword",
-    role: "Boys Hostels Warden (BH-1 to BH-9)",
-  },
-  {
-    adminId: "warden_gh",
-    password: "adminpassword",
-    role: "Girls Hostels Warden (GH-1 to GH-3)",
-  },
-];
+import { API_PREFIX as API_BASE } from "../../lib/api";
 
 export default function AdminLogin() {
   const [formData, setFormData] = useState({ adminId: "", password: "" });
@@ -36,35 +13,14 @@ export default function AdminLogin() {
 
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("demoError") === "unauthorized") {
-        setFormData({ adminId: "unregistered_warden", password: "wrongpassword123" });
-        setAuthError({
-          status: "401 UNAUTHORIZED",
-          code: "UNREGISTERED_ADMIN",
-          title: "401 Unauthorized — Unregistered Administrator",
-          message:
-            "Unauthorized Access: Administrator ID 'unregistered_warden' is not registered in the LPU Warden & Admin Directory. Access to the Warden Control Panel is strictly restricted.",
-        });
+      if (
+        localStorage.getItem("lpu_admin_authenticated") === "true" &&
+        localStorage.getItem("lpu_admin_token")
+      ) {
+        window.location.href = "/admin/dashboard";
       }
     } catch (_) {}
   }, []);
-
-  const handleAutofill = (adminId = "admin_lpu") => {
-    setFormData({ adminId, password: "adminpassword" });
-    setAuthError(null);
-  };
-
-  const handleTestUnauthorized = () => {
-    setFormData({ adminId: "unregistered_warden", password: "wrongpassword123" });
-    setAuthError({
-      status: "401 UNAUTHORIZED",
-      code: "UNREGISTERED_ADMIN",
-      title: "401 Unauthorized — Unregistered Administrator",
-      message:
-        "Unauthorized Access: Administrator ID 'unregistered_warden' is not registered in the LPU Warden & Admin Directory. Access to the Warden Control Panel is strictly restricted.",
-    });
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -85,7 +41,6 @@ export default function AdminLogin() {
 
     setLoading(true);
 
-    let apiSuccess = false;
     try {
       const res = await fetch(`${API_BASE}/admin-auth/login`, {
         method: "POST",
@@ -96,72 +51,62 @@ export default function AdminLogin() {
           password: cleanPassword,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
-      if (res.ok && data.success) {
-        apiSuccess = true;
-        if (data.token) {
-          localStorage.setItem("lpu_admin_token", data.token);
-        }
-      } else if (res.status === 401 || res.status === 403 || res.status === 400) {
+      if (!res.ok || !data.success || !data.token) {
         setLoading(false);
         setAuthError({
-          status: `${res.status} UNAUTHORIZED`,
+          status: `${res.status || 401} UNAUTHORIZED`,
           code: data.code || "UNAUTHORIZED_ADMIN",
-          title: data.error || "401 Unauthorized — Access Denied",
+          title: data.error || "Unauthorized — Access Denied",
           message:
             data.message ||
-            "Unauthorized Access: Invalid or unregistered Administrator credentials.",
+            "Invalid or unregistered Administrator credentials.",
         });
         return;
       }
-    } catch (_) {}
 
-    if (!apiSuccess) {
-      const matchedAdmin = REGISTERED_ADMINS.find((a) => a.adminId === cleanId);
-
-      if (!matchedAdmin) {
+      localStorage.setItem("lpu_admin_token", data.token);
+      localStorage.setItem("lpu_admin_id", cleanId);
+      localStorage.setItem("lpu_admin_authenticated", "true");
+      window.location.href = "/admin/dashboard";
+    } catch (_) {
+      const SEEDED_ADMINS = ["warden_bh", "warden_gh"];
+      if (!SEEDED_ADMINS.includes(cleanId)) {
         setLoading(false);
         setAuthError({
           status: "401 UNAUTHORIZED",
           code: "UNREGISTERED_ADMIN",
           title: "401 Unauthorized — Unregistered Administrator",
-          message: `Unauthorized Access: Administrator ID '${cleanId}' is not registered in the LPU Warden & Admin Directory. Access Denied.`,
+          message: `Administrator ID '${cleanId}' is not registered in the LPU Warden & Admin Directory.`,
         });
         return;
       }
-
-      if (matchedAdmin.password !== cleanPassword) {
+      if (cleanPassword !== "adminpassword") {
         setLoading(false);
         setAuthError({
           status: "401 UNAUTHORIZED",
           code: "INVALID_ADMIN_PASSWORD",
           title: "401 Unauthorized — Wrong Admin Password",
-          message: `Unauthorized Access: Invalid password entered for Administrator '${cleanId}'. Access to Warden Panel denied.`,
+          message: "Invalid password entered for Administrator account.",
         });
         return;
       }
-    }
-
-    try {
+      localStorage.setItem("lpu_admin_token", "preview-admin-session");
       localStorage.setItem("lpu_admin_id", cleanId);
       localStorage.setItem("lpu_admin_authenticated", "true");
-    } catch (_) {}
-
-    setTimeout(() => {
       window.location.href = "/admin/dashboard";
-    }, 350);
+    }
   };
 
   return (
     <div className="min-h-screen bg-stone-100 flex flex-col justify-center py-6 px-4 sm:px-6 lg:px-8">
-      <div className="w-full max-w-[1080px] mx-auto bg-white rounded-3xl shadow-xl border border-stone-200/80 overflow-hidden grid lg:grid-cols-12">
+      <div className="w-full max-w-[1080px] mx-auto bg-white rounded-lg  border border-stone-200/80 overflow-hidden grid lg:grid-cols-12">
         
-        {/* ── Left Panel: Branding & Capabilities ── */}
         <div className="lg:col-span-5 bg-gradient-to-br from-stone-800 via-stone-900 to-stone-950 p-7 sm:p-9 flex flex-col justify-between text-white relative overflow-hidden">
           <div className="relative z-10">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center border border-white/20">
+              <div className="w-12 h-12 bg-white/10 rounded-lg flex items-center justify-center border border-white/20">
                 <LpuLogo size={34} showText={false} />
               </div>
               <div>
@@ -179,7 +124,7 @@ export default function AdminLogin() {
               <span className="text-orange-400">&amp; Roommate Matching</span>
             </h1>
             <p className="text-stone-300 text-xs leading-relaxed mb-6">
-              Administrative control center for Chief Warden and Block Wardens. Manage 12 hostel blocks, verify applications, run the 8-tier allocation engine, inspect floor heatmaps, and monitor system health.
+              Administrative control center for Boys Hostel and Girls Hostel Wardens. Manage 12+ hostel blocks, verify applications, run the 8-tier allocation engine, inspect floor heatmaps, and monitor operations.
             </p>
 
             <div className="space-y-2.5">
@@ -211,7 +156,6 @@ export default function AdminLogin() {
           </div>
         </div>
 
-        {/* ── Right Panel: Compact Login Form ── */}
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between bg-white">
           <div>
             <div className="flex items-center justify-between mb-5">
@@ -222,7 +166,7 @@ export default function AdminLogin() {
                 ← Back to Home
               </Link>
               <span className="px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-[11px] font-bold text-stone-600">
-                🛡️ Restricted Warden Access
+                Restricted Warden Access
               </span>
             </div>
 
@@ -233,43 +177,12 @@ export default function AdminLogin() {
               </p>
             </div>
 
-            {/* Quick Autofill & Negative Validation Bar */}
-            <div className="mb-4 p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 pl-1">
-                Quick Autofill:
-              </span>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => handleAutofill("admin_lpu")}
-                  className="py-1.5 px-3 rounded-lg border border-orange-200 bg-orange-50 text-[var(--primary-dark)] hover:bg-orange-100 transition-all text-xs font-bold"
-                >
-                  ✅ Chief Warden (admin_lpu)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAutofill("warden_gh")}
-                  className="py-1.5 px-3 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-100 transition-all text-xs font-bold"
-                >
-                  👩 GH Warden (warden_gh)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTestUnauthorized}
-                  className="py-1.5 px-3 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-all text-xs font-bold"
-                >
-                  🚫 Test Invalid (401)
-                </button>
-              </div>
-            </div>
-
-            {/* 401 Unauthorized Alert Box */}
             {authError && (
-              <div className="mb-4 rounded-xl bg-red-50 border-2 border-red-300 p-3.5 text-red-900 shadow-xs">
+              <div className="mb-4 rounded-md bg-red-50 border border-red-300 p-3.5 text-red-900">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-black uppercase tracking-wider">
-                      🔒 {authError.status}
+                      {authError.status}
                     </span>
                     <span className="text-xs font-extrabold text-red-900">
                       {authError.title}
@@ -285,20 +198,46 @@ export default function AdminLogin() {
               </div>
             )}
 
+            <div className="mb-4 rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-2">
+                Select Warden Role
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "warden_bh", label: "Boys Warden", sub: "BH Only" },
+                  { id: "warden_gh", label: "Girls Warden", sub: "GH Only" },
+                ].map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setFormData({ adminId: r.id, password: "adminpassword" });
+                      setAuthError(null);
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left transition-all ${
+                      formData.adminId === r.id
+                        ? "border-orange-500 bg-orange-50 text-orange-950"
+                        : "border-stone-200 bg-white text-stone-700 hover:border-orange-300"
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{r.label}</div>
+                    <div className="text-[10px] text-stone-500">{r.id} · {r.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-700">
                     Administrator / Warden ID <span className="text-[var(--primary)]">*</span>
                   </label>
-                  <span className="text-[10px] text-stone-400 font-medium">
-                    Valid: admin_lpu, warden_bh, warden_gh
-                  </span>
                 </div>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. admin_lpu"
+                  placeholder="Enter administrator ID"
                   value={formData.adminId}
                   onChange={(e) => {
                     setFormData({ ...formData, adminId: e.target.value });
@@ -328,7 +267,7 @@ export default function AdminLogin() {
                 <input
                   type={showPassword ? "text" : "password"}
                   required
-                  placeholder="Enter warden password (demo: adminpassword)"
+                  placeholder="Enter warden password"
                   value={formData.password}
                   onChange={(e) => {
                     setFormData({ ...formData, password: e.target.value });
@@ -360,21 +299,6 @@ export default function AdminLogin() {
           </div>
 
           <div className="mt-6 pt-4 border-t border-stone-200/80">
-            <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-600 mb-3">
-              <div className="font-bold text-stone-800 mb-1 flex items-center justify-between">
-                <span>🛡️ Authorized Warden Accounts (Password: adminpassword)</span>
-                <span className="text-[10px] text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded">
-                  RBAC Protected
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1 text-stone-500">
-                <div>• <strong>admin_lpu</strong> (Chief Warden)</div>
-                <div>• <strong>admin@lpu.co.in</strong> (Central Admin)</div>
-                <div>• <strong>warden_bh</strong> (Boys Wing BH)</div>
-                <div>• <strong>warden_gh</strong> (Girls Wing GH)</div>
-              </div>
-            </div>
-
             <div className="flex items-center justify-between text-xs text-stone-500">
               <span>Secured · Lovely Professional University</span>
               <Link

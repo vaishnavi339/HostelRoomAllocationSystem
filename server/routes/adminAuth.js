@@ -6,7 +6,6 @@ const Admin = require("../models/Admin");
 
 const router = express.Router();
 
-// ADMIN REGISTRATION
 router.post("/register", async (req, res) => {
   try {
     const registrationSecret = req.headers["x-admin-registration-secret"];
@@ -70,7 +69,6 @@ router.post("/register", async (req, res) => {
   }
 });
 
-// ADMIN LOGIN
 router.post("/login", async (req, res) => {
   try {
     const identifier = (req.body.adminId || req.body.email || "").trim().toLowerCase();
@@ -82,6 +80,15 @@ router.post("/login", async (req, res) => {
         code: "MISSING_FIELDS",
         error: "400 Bad Request — Missing Credentials",
         message: "Administrator ID and password are required.",
+      });
+    }
+
+    if (identifier === "admin_lpu" || identifier === "admin@lpu.co.in") {
+      return res.status(403).json({
+        success: false,
+        code: "CHIEF_ADMIN_REMOVED",
+        error: "403 Forbidden — Chief Admin Access Disabled",
+        message: "Chief Admin access has been removed. Please sign in as Boys Warden (warden_bh) or Girls Warden (warden_gh).",
       });
     }
 

@@ -1,7 +1,22 @@
 const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
+const adminMiddleware = require("../middleware/adminMiddleware");
 const Student = require("../models/Student");
+
+router.get("/", adminMiddleware, async (req, res) => {
+  try {
+    const studentQuery = req.admin.scopeGender ? { gender: req.admin.scopeGender } : {};
+    const students = await Student.find(studentQuery)
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("rollNumber name email department gender year cgpa category createdAt");
+    res.json({ success: true, count: students.length, data: students });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 router.use("/:rollNumber", authMiddleware);
 const allowedPreferences = {
   sleepSchedule: ["Early Bird", "Night Owl", "Flexible"],
@@ -12,7 +27,6 @@ const allowedPreferences = {
   noiseTolerance: ["Low", "Moderate", "High"]
 };
 
-// GET student roommate preferences
 router.get("/:rollNumber/preferences", async (req, res) => {
   try {
     const student = await Student.findOne({
@@ -38,7 +52,6 @@ router.get("/:rollNumber/preferences", async (req, res) => {
   }
 });
 
-// UPDATE student roommate preferences
 router.put("/:rollNumber/preferences", async (req, res) => {
   try {
     if (!req.body || Object.keys(req.body).length === 0) {
@@ -88,8 +101,6 @@ router.put("/:rollNumber/preferences", async (req, res) => {
   }
 });
 
-
-// GET student profile
 router.get("/:rollNumber", async (req, res) => {
   try {
     const student = await Student.findOne({
@@ -115,7 +126,6 @@ router.get("/:rollNumber", async (req, res) => {
   }
 });
 
-// UPDATE student profile
 router.put("/:rollNumber", async (req, res) => {
   try {
     const allowedFields = [
@@ -164,6 +174,5 @@ router.put("/:rollNumber", async (req, res) => {
     });
   }
 });
-
 
 module.exports = router;

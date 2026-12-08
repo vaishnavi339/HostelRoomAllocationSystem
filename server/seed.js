@@ -27,7 +27,6 @@ async function seedData() {
   ]);
   console.log("[Seeder] Cleared previous database collections.");
 
-  // Boys Hostels (BH-1 to BH-9) with real LPU hostel images
   const bhImages = [
     "/images/lpu/boys-hostel.webp",
     "/images/lpu/hero-banner.webp",
@@ -55,7 +54,6 @@ async function seedData() {
     boysHostels.push(hostel);
   }
 
-  // Girls Hostels (GH-1 to GH-3) with 3 distinct real LPU girls hostel images
   const ghImages = [
     "/images/lpu/girls-hostel-1.jpg",
     "/images/lpu/girls-hostel.webp",
@@ -81,12 +79,28 @@ async function seedData() {
   const createdHostels = await Hostel.insertMany(allHostels);
   console.log(`[Seeder] Seeded ${createdHostels.length} Hostels (BH-1 to BH-9, GH-1 to GH-3).`);
 
-  // Create floors, rooms, and beds for each hostel
+  const TARGET_VACANT = {
+    "BH-1": 84,
+    "BH-2": 48,
+    "BH-3": 112,
+    "BH-4": 64,
+    "BH-5": 128,
+    "BH-6": 72,
+    "BH-7": 96,
+    "BH-8": 52,
+    "BH-9": 116,
+    "GH-1": 76,
+    "GH-2": 104,
+    "GH-3": 60,
+  };
+
   let totalBeds = 0;
   for (const hostel of createdHostels) {
     const blocks = [];
-    
-    // Create 9 floors per hostel
+    const targetVacant = TARGET_VACANT[hostel.code] ?? 80;
+    const targetOccupied = Math.max(0, 360 - targetVacant);
+    let occupiedAssigned = 0;
+
     for (let floor = 1; floor <= 9; floor++) {
       const block = {
         hostelId: hostel._id,
@@ -96,17 +110,20 @@ async function seedData() {
       };
       blocks.push(block);
     }
-    
+
     const createdBlocks = await Block.insertMany(blocks);
-    
-    // Create rooms and beds for each floor
-    for (const block of createdBlocks) {
+
+    for (let bIdx = 0; bIdx < createdBlocks.length; bIdx++) {
+      const block = createdBlocks[bIdx];
+      const floorNum = bIdx + 1;
       const rooms = [];
-      
-      // 10 rooms per floor (5 AC, 5 Non-AC)
+
       for (let roomNum = 1; roomNum <= 10; roomNum++) {
         const isAC = roomNum <= 5;
-        const floorNum = blocks.indexOf(block) + 1;
+        const remainingToOccupy = targetOccupied - occupiedAssigned;
+        const occInRoom = Math.min(4, Math.max(0, remainingToOccupy));
+        occupiedAssigned += occInRoom;
+
         const room = {
           blockId: block._id,
           hostelId: hostel._id,
@@ -115,33 +132,50 @@ async function seedData() {
           roomType: "Quad",
           acType: isAC ? "AC" : "Non-AC",
           totalBeds: 4,
-          availableBeds: 4,
+          availableBeds: 4 - occInRoom,
           rentPerSemester: isAC ? 25000 : 18000,
           isPwDAccessible: floorNum === 1
         };
         rooms.push(room);
       }
-      
+
       const createdRooms = await Room.insertMany(rooms);
-      
-      // Create beds for each room
+
+      const allBedsForFloor = [];
       for (const room of createdRooms) {
-        const beds = [];
+        const occupiedBedsCount = room.totalBeds - room.availableBeds;
         for (let bedNum = 1; bedNum <= 4; bedNum++) {
-          const bed = {
+          const isOcc = bedNum <= occupiedBedsCount;
+          const syntheticRoll = String(12400000 + totalBeds + 1);
+          const syntheticName = hostel.genderAllowed === "Female"
+            ? `LPU Resident ${hostel.code}-${room.roomNumber}-B${bedNum}`
+            : `LPU Resident ${hostel.code}-${room.roomNumber}-B${bedNum}`;
+          allBedsForFloor.push({
             roomId: room._id,
             blockId: room.blockId,
             hostelId: room.hostelId,
             bedNumber: bedNum,
-            isOccupied: false,
+            isOccupied: isOcc,
+            occupiedBy: isOcc
+              ? {
+                  rollNumber: syntheticRoll,
+                  name: syntheticName,
+                  department: "Computer Science",
+                  gender: hostel.genderAllowed === "Female" ? "Female" : "Male",
+                }
+              : undefined,
             studentId: null
-          };
-          beds.push(bed);
+          });
           totalBeds++;
         }
-        await Bed.insertMany(beds);
       }
+      await Bed.insertMany(allBedsForFloor);
     }
+
+    await Hostel.findByIdAndUpdate(hostel._id, {
+      totalCapacity: 360,
+      availableCapacity: 360 - occupiedAssigned,
+    });
   }
 
   for (const hostel of createdHostels) {
@@ -155,7 +189,6 @@ async function seedData() {
 
   console.log(`[Seeder] Seeded ${totalBeds} Beds across all hostels.`);
 
-  // Create sample students
   const sampleStudents = [
     {
       name: "Arjun Sharma",
@@ -231,7 +264,6 @@ async function seedData() {
 
   const createdStudents = await Student.insertMany(sampleStudents);
 
-  // Seed Student Auth credentials (default password: password123)
   const studentPasswordHash = await bcrypt.hash("password123", 10);
   await Auth.insertMany(
     createdStudents.map((s) => ({
@@ -241,7 +273,6 @@ async function seedData() {
   );
   console.log(`[Seeder] Seeded ${createdStudents.length} Registered Students & Auth Credentials.`);
 
-  // Seed Admin Auth credentials (default password: adminpassword)
   const adminPasswordHash = await bcrypt.hash("adminpassword", 10);
   await Admin.insertMany([
     { email: "admin_lpu", passwordHash: adminPasswordHash, role: "admin" },
@@ -251,7 +282,6 @@ async function seedData() {
   ]);
   console.log(`[Seeder] Seeded 4 Registered Warden/Admin Accounts.`);
 
-  // Create sample applications
   const sampleApplications = [];
   for (let i = 0; i < createdStudents.length; i++) {
     const student = createdStudents[i];
